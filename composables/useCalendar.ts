@@ -86,7 +86,8 @@ export interface MonthCell {
 
 export function monthGrid(year: number, month: number): MonthCell[] {
   const first = new Date(year, month, 1);
-  const gridStart = startOfWeek(first);
+  // La cuadrícula del calendario inicia en domingo (getDay() = 0)
+  const gridStart = addDays(first, -first.getDay());
   const cells: MonthCell[] = [];
   for (let i = 0; i < 42; i++) {
     const d = addDays(gridStart, i);
@@ -116,13 +117,13 @@ export const MONTH_NAMES = [
 ];
 
 export const WEEKDAY_HEADERS = [
+  "Dom",
   "Lun",
   "Mar",
   "Mié",
   "Jue",
   "Vie",
   "Sáb",
-  "Dom",
 ];
 
 const WEEKDAY_NAMES = [
