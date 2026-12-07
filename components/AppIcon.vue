@@ -53,6 +53,7 @@ const paths: Record<string, string> = {
   'cloud-off': '<path d="M17.5 17.5H7a4 4 0 0 1-.9-7.9 6 6 0 0 1 11.4 1.4 4 4 0 0 1 .9 6.5"/><path d="M4 4l16 16"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   'bell-off': '<path d="M8.7 3.9A6 6 0 0 1 18 8c0 2.6.6 4.6 1.2 6M6 8c0 5-2 7-3 9h14M13.73 21a2 2 0 0 1-3.46 0"/><path d="M4 4l16 16"/>',
-  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  chart: '<path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/>'
 }
 </script>

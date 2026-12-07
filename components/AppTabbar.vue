@@ -29,21 +29,21 @@ const route = useRoute();
 const tabs = [
   {
     to: "/rutinas",
-    label: "Rutinas",
+    label: "Libres",
     icon: "list" as const,
     match: ["/rutinas"],
   },
-  { to: "/", label: "Semana", icon: "calendar" as const, match: ["/"] },
+  { to: "/", label: "Rutina", icon: "dumbbell" as const, match: ["/"] },
   {
     to: "/calendario",
-    label: "Racha",
-    icon: "flame" as const,
+    label: "Calendario",
+    icon: "calendar" as const,
     match: ["/calendario"],
   },
   {
     to: "/progreso",
     label: "Progreso",
-    icon: "dumbbell" as const,
+    icon: "chart" as const,
     match: ["/progreso"],
   },
 ];

@@ -2,7 +2,7 @@
   <div class="space-y-6">
     <section class="flex items-end justify-between">
       <div>
-        <h1 class="text-2xl font-bold tracking-tight text-white">Racha</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-white">Calendario</h1>
         <p class="mt-1 text-sm text-slate-400">Días completados</p>
       </div>
       <div class="flex items-center gap-1.5 rounded-full bg-ember/15 px-3 py-1.5 text-sm font-bold text-ember">

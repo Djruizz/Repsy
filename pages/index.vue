@@ -2,23 +2,8 @@
   <div class="space-y-6">
     <section class="flex items-end justify-between">
       <div>
-        <h1 class="text-2xl font-bold tracking-tight text-white">Semana</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-white">Rutina</h1>
         <p class="mt-1 text-sm text-slate-400">{{ monthLabel(weekStart) }}</p>
-      </div>
-      <div class="flex items-center gap-1.5">
-        <button class="px-3 py-2 btn-ghost" @click="offset--">
-          <AppIcon name="arrow-left" class="w-4 h-4" />
-        </button>
-        <button class="px-3 py-2 text-xs btn-ghost" @click="offset = 0">
-          Esta semana
-        </button>
-        <button
-          class="px-3 py-2 btn-ghost"
-          @click="offset++"
-          :disabled="offset >= 0"
-        >
-          <AppIcon name="arrow-right" class="w-4 h-4" />
-        </button>
       </div>
     </section>
 
@@ -69,10 +54,7 @@ const view = ref<"list" | "menu">(
   (sessionStorage.getItem("gymapp:weekView") as "list" | "menu") || "list",
 );
 watch(view, (v) => sessionStorage.setItem("gymapp:weekView", v));
-const offset = ref(0);
-const weekStart = computed(() =>
-  startOfWeek(addDays(new Date(), offset.value * 7)),
-);
+const weekStart = computed(() => startOfWeek(new Date()));
 
 const week = computed<WeekCell[]>(() => {
   const start = weekStart.value;

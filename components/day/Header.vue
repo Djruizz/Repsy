@@ -37,7 +37,7 @@ withDefaults(defineProps<{
   alreadyRunToday: boolean
   hasActiveSession?: boolean
   backLabel?: string
-}>(), { hasActiveSession: false, backLabel: 'Semana' })
+}>(), { hasActiveSession: false, backLabel: 'Rutina' })
 
 defineEmits<{ back: []; edit: []; done: []; run: [] }>()
 </script>

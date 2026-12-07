@@ -1,5 +1,5 @@
 <template>
-  <section class="p-5 surface">
+  <section class="p-5 surface max-w-xl mx-auto">
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-3">
         <button

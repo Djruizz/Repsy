@@ -5,7 +5,7 @@
       :has-items="day.items.length > 0"
       :already-run-today="alreadyRunToday"
       :has-active-session="!!activeSession"
-      :back-label="isFreeRoutine ? 'Rutinas' : 'Semana'"
+      :back-label="isFreeRoutine ? 'Libres' : 'Rutina'"
       @back="goBack"
       @edit="enterEdit"
       @done="exitEdit"
