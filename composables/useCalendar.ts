@@ -1,3 +1,5 @@
+import type { ScheduleSnapshot } from '~/types'
+
 export function startOfWeek(d: Date): Date {
   const date = new Date(d);
   date.setHours(0, 0, 0, 0);
@@ -137,50 +139,69 @@ export function weekdayName(d: Date): string {
   return WEEKDAY_NAMES[d.getDay() === 0 ? 6 : d.getDay() - 1];
 }
 
+export function activeDaysForDate(
+  key: string,
+  scheduleHistory: ScheduleSnapshot[],
+  fallbackActiveDays: string[],
+): Set<string> {
+  if (!scheduleHistory.length) return new Set(fallbackActiveDays);
+
+  let matched: ScheduleSnapshot | null = null;
+  let earliest: ScheduleSnapshot = scheduleHistory[0];
+
+  for (const snap of scheduleHistory) {
+    if (snap.effectiveFrom < earliest.effectiveFrom) earliest = snap;
+    if (snap.effectiveFrom <= key && (!matched || snap.effectiveFrom >= matched.effectiveFrom)) {
+      matched = snap;
+    }
+  }
+
+  return new Set((matched ?? earliest).activeDays);
+}
+
 export function currentStreak(
   sessions: { date: string; completed: boolean }[],
   activeDayNames: string[],
+  scheduleHistory: ScheduleSnapshot[] = [],
 ): number {
+  if (activeDayNames.length === 0 && scheduleHistory.length === 0) return 0;
+
   const completedSet = new Set(
     sessions.filter((s) => s.completed).map((s) => localDayKey(s.date)),
   );
-  const activeSet = new Set(activeDayNames);
+  if (completedSet.size === 0) return 0;
 
-  if (activeSet.size === 0) return 0;
+  let earliestKey = "";
+  for (const key of completedSet) {
+    if (!earliestKey || key < earliestKey) earliestKey = key;
+  }
 
   let streak = 0;
   let cursor = new Date();
   cursor.setHours(0, 0, 0, 0);
 
-  // If today is an active day and not yet completed, don't break the streak yet
-  const todayActive = activeSet.has(weekdayName(cursor));
-  const todayDone = completedSet.has(dateKey(cursor));
-
-  if (todayActive && !todayDone) {
-    // Don't count today, start checking from yesterday
-    cursor = addDays(cursor, -1)
-  } else if (todayDone) {
+  if (completedSet.has(dateKey(cursor))) {
     streak++;
-    cursor = addDays(cursor, -1);
-  } else {
-    // Today is not active and not done — start from yesterday
-    cursor = addDays(cursor, -1);
   }
+  // Si hoy está pendiente (activo o descanso), empezamos a revisar desde ayer
+  cursor = addDays(cursor, -1);
 
   while (true) {
-    const name = weekdayName(cursor);
     const key = dateKey(cursor);
-    const isActive = activeSet.has(name);
+    if (key < earliestKey) break;
 
     if (completedSet.has(key)) {
       streak++;
       cursor = addDays(cursor, -1);
-    } else if (!isActive) {
-      // Skip empty/inactive days — they don't break the streak
-      cursor = addDays(cursor, -1);
     } else {
-      // Active day not completed — streak breaks
-      break;
+      const activeSet = activeDaysForDate(key, scheduleHistory, activeDayNames);
+      if (!activeSet.has(weekdayName(cursor))) {
+        // Día de descanso vigente en esa fecha — no rompe la racha
+        cursor = addDays(cursor, -1);
+      } else {
+        // Día activo vigente no completado — rompe la racha
+        break;
+      }
     }
   }
   return streak;

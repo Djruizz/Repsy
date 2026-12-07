@@ -52,7 +52,7 @@ import {
 } from '~/composables/useCalendar'
 import type { RunSession } from '~/types'
 
-const { sessions, days, routines, addManualSession, deleteSession } = useGymData()
+const { sessions, days, routines, scheduleHistory, addManualSession, deleteSession } = useGymData()
 
 const completed = computed(() => sessions.value.filter((s) => s.completed))
 
@@ -66,7 +66,9 @@ const activeRoutines = computed(() =>
 
 const activeDayNames = computed(() => activeDays.value.map((d) => d.dayName))
 
-const streak = computed(() => currentStreak(completed.value, activeDayNames.value))
+const streak = computed(() =>
+  currentStreak(completed.value, activeDayNames.value, scheduleHistory.value),
+)
 const total = computed(() => completed.value.length)
 const thisMonth = computed(() => {
   const now = new Date()

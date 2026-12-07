@@ -143,6 +143,13 @@ export interface RunSession {
   activeTimer?: ActiveTimerState | null
 }
 
+export interface ScheduleSnapshot {
+  /** Fecha local "YYYY-MM-DD" desde la cual aplica este horario. */
+  effectiveFrom: string
+  /** Nombres de días activos (en orden canónico de WEEKDAYS). */
+  activeDays: string[]
+}
+
 export interface GymData {
   version: number
   updatedAt?: string
@@ -152,6 +159,8 @@ export interface GymData {
   sessions: RunSession[]
   /** Ejercicios personalizados creados por el usuario (identidad estable `custom:<uid>`). */
   customExercises?: CustomExercise[]
+  /** Historial cronológico de días activos para calcular rachas sin rupturas retroactivas. */
+  scheduleHistory?: ScheduleSnapshot[]
 }
 
 export const WEEKDAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']

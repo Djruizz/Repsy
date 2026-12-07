@@ -9,6 +9,7 @@ import type {
   MuscleGroup,
   CustomExercise,
   ExerciseOption,
+  ScheduleSnapshot,
 } from '~/types'
 import { localDayKey, todayKey, parseDateKey } from '~/composables/useCalendar'
 import {
@@ -46,7 +47,8 @@ function defaultData(): GymData {
     days: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map(emptyDay),
     routines: [],
     sessions: [],
-    customExercises: []
+    customExercises: [],
+    scheduleHistory: []
   }
 }
 
@@ -330,6 +332,103 @@ function normalizeRoutine(d: Partial<Day>): Day {
   return { ...normalizeDay(d), dayName: '' }
 }
 
+const INITIAL_SCHEDULE_DATE = '1970-01-01'
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+function computeActiveDayNames(days: Day[]): string[] {
+  const active = new Set(
+    days.filter((d) => d.enabled && d.items.length > 0).map((d) => d.dayName),
+  )
+  return REQUIRED_DAYS.filter((name) => active.has(name))
+}
+
+function sameActiveDays(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((name, idx) => name === b[idx])
+}
+
+function canonicalizeActiveDays(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const valid = new Set(
+    raw.filter((x): x is string => typeof x === 'string' && REQUIRED_DAYS.includes(x)),
+  )
+  return REQUIRED_DAYS.filter((name) => valid.has(name))
+}
+
+function normalizeScheduleHistory(raw: unknown): ScheduleSnapshot[] {
+  if (!Array.isArray(raw)) return []
+  const byDate = new Map<string, string[]>()
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const candidate = entry as Partial<ScheduleSnapshot>
+    if (
+      typeof candidate.effectiveFrom !== 'string' ||
+      !DATE_KEY_RE.test(candidate.effectiveFrom)
+    ) {
+      continue
+    }
+    byDate.set(candidate.effectiveFrom, canonicalizeActiveDays(candidate.activeDays))
+  }
+  const sortedDates = [...byDate.keys()].sort()
+  const compact: ScheduleSnapshot[] = []
+  for (const effectiveFrom of sortedDates) {
+    const activeDays = byDate.get(effectiveFrom)!
+    const prev = compact[compact.length - 1]
+    if (prev && sameActiveDays(prev.activeDays, activeDays)) continue
+    compact.push({ effectiveFrom, activeDays })
+  }
+  return compact
+}
+
+/**
+ * Inicializa `scheduleHistory` en datos migrados que aún no lo tienen,
+ * preservando el horario actual desde el inicio del historial.
+ */
+function ensureInitialScheduleHistory(d: GymData): boolean {
+  if (!Array.isArray(d.scheduleHistory)) d.scheduleHistory = []
+  if (d.scheduleHistory.length > 0) return false
+  const current = computeActiveDayNames(d.days)
+  if (current.length === 0) return false
+  d.scheduleHistory.push({ effectiveFrom: INITIAL_SCHEDULE_DATE, activeDays: current })
+  return true
+}
+
+/**
+ * Mantiene `scheduleHistory` sincronizado con los días activos actuales.
+ * Varios cambios en la misma fecha local se fusionan en el snapshot de ese día.
+ */
+function syncScheduleHistory(d: GymData, effectiveDate = todayKey()): boolean {
+  if (!Array.isArray(d.scheduleHistory)) d.scheduleHistory = []
+  const history = d.scheduleHistory
+  const current = computeActiveDayNames(d.days)
+
+  if (history.length === 0) {
+    if (current.length === 0) return false
+    history.push({ effectiveFrom: effectiveDate, activeDays: current })
+    return true
+  }
+
+  const last = history[history.length - 1]
+  if (sameActiveDays(last.activeDays, current)) return false
+
+  if (last.effectiveFrom === effectiveDate) {
+    if (history.length >= 2 && sameActiveDays(history[history.length - 2].activeDays, current)) {
+      history.pop()
+    } else {
+      last.activeDays = current
+    }
+    return true
+  }
+
+  if (effectiveDate > last.effectiveFrom) {
+    history.push({ effectiveFrom: effectiveDate, activeDays: current })
+    return true
+  }
+
+  history.push({ effectiveFrom: effectiveDate, activeDays: current })
+  d.scheduleHistory = normalizeScheduleHistory(history)
+  return true
+}
+
 function readFromStorage(): GymData {
   if (typeof localStorage === 'undefined') return defaultData()
   try {
@@ -364,10 +463,12 @@ function readFromStorage(): GymData {
         routines,
         sessions: resolved.sessions,
         customExercises: normalizeCustomExercises(parsed.customExercises),
+        scheduleHistory: normalizeScheduleHistory(parsed.scheduleHistory),
       }
       const migrated = migrateExerciseIdentities(result)
-      if (resolved.changed || migrated) {
-        // Se rescataron/descartaron sesiones caducas o se migraron exerciseIds: persistir de inmediato
+      const scheduleMigrated = ensureInitialScheduleHistory(result)
+      if (resolved.changed || migrated || scheduleMigrated) {
+        // Se rescataron/descartaron sesiones caducas, se migraron exerciseIds o scheduleHistory: persistir de inmediato
         writeToStorage(result)
       }
       return result
@@ -407,6 +508,7 @@ export function useGymData() {
           applyingRemote = false
         } else {
           touchGuard = true
+          syncScheduleHistory(d, todayKey())
           d.updatedAt = new Date().toISOString()
           touchGuard = false
         }
@@ -420,6 +522,7 @@ export function useGymData() {
   const routines = computed(() => data.value.routines)
   const sessions = computed(() => data.value.sessions)
   const customExercises = computed(() => data.value.customExercises ?? [])
+  const scheduleHistory = computed(() => data.value.scheduleHistory ?? [])
 
   /** Busca por id en los 7 días y en las rutinas libres. */
   function getDay(id: string): Day | undefined {
@@ -887,8 +990,11 @@ export function useGymData() {
             ? parsed.sessions.map(normalizeSession)
             : [],
           customExercises: normalizeCustomExercises(parsed.customExercises),
+          scheduleHistory: normalizeScheduleHistory(parsed.scheduleHistory),
         }
         migrateExerciseIdentities(next)
+        ensureInitialScheduleHistory(next)
+        syncScheduleHistory(next, todayKey())
         data.value = next
       } else {
         // Normalizar identidades en los datos entrantes antes de fusionar
@@ -945,6 +1051,9 @@ export function useGymData() {
         incomingBundle.days.forEach(remapExerciseIdsInDay)
         incomingBundle.routines.forEach(remapExerciseIdsInDay)
 
+        // Proteger el horario previo local antes de aplicar días entrantes
+        ensureInitialScheduleHistory(data.value)
+
         // Fusionar conservando el id del día local: las sesiones existentes
         // siguen vinculadas a su día (historial y calendario intactos).
         const existingByName = new Map(data.value.days.map((d) => [d.dayName, d]))
@@ -959,6 +1068,7 @@ export function useGymData() {
           }
         }
         data.value.days = REQUIRED_DAYS.map((name) => existingByName.get(name) ?? emptyDay(name))
+        syncScheduleHistory(data.value, todayKey())
 
         // Remapear dayId y exerciseIds de las sesiones entrantes
         const existingIds = new Set(data.value.sessions.map((s) => s.id))
@@ -1004,8 +1114,10 @@ export function useGymData() {
         : [],
       sessions: Array.isArray(remote.sessions) ? remote.sessions.map(normalizeSession) : [],
       customExercises: normalizeCustomExercises(remote.customExercises),
+      scheduleHistory: normalizeScheduleHistory(remote.scheduleHistory),
     }
     migrateExerciseIdentities(next)
+    ensureInitialScheduleHistory(next)
     data.value = next
   }
 
@@ -1015,6 +1127,7 @@ export function useGymData() {
     routines,
     sessions,
     customExercises,
+    scheduleHistory,
     getDay,
     updateDay,
     addItem,
