@@ -50,8 +50,28 @@ function mapMuscle(raw: string): MuscleGroup | null {
   return muscleMap[normalized] ?? null
 }
 
-function normalize(str: string): string {
-  return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+export const CATALOG_ID_PREFIX = 'cat:'
+export const CUSTOM_ID_PREFIX = 'custom:'
+
+export function toCatalogExerciseId(rawId: string): string {
+  return rawId.startsWith(CATALOG_ID_PREFIX) ? rawId : `${CATALOG_ID_PREFIX}${rawId}`
+}
+
+export function isCatalogExerciseId(id: string): boolean {
+  return id.startsWith(CATALOG_ID_PREFIX)
+}
+
+export function isCustomExerciseId(id: string): boolean {
+  return id.startsWith(CUSTOM_ID_PREFIX)
+}
+
+export function normalizeExerciseName(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ')
 }
 
 const catalog: CatalogExercise[] = (catalogRaw as RawExercise[]).map((raw) => ({
@@ -64,25 +84,34 @@ const catalog: CatalogExercise[] = (catalogRaw as RawExercise[]).map((raw) => ({
   images: raw.images,
 }))
 
+const catalogById = new Map<string, CatalogExercise>()
+const catalogByNormalizedName = new Map<string, CatalogExercise>()
+for (const ex of catalog) {
+  catalogById.set(ex.id, ex)
+  catalogById.set(toCatalogExerciseId(ex.id), ex)
+  const norm = normalizeExerciseName(ex.name)
+  if (!catalogByNormalizedName.has(norm)) catalogByNormalizedName.set(norm, ex)
+}
+
 export function useExerciseCatalog() {
   function search(
     query: string,
     filters?: { muscleGroup?: MuscleGroup; equipment?: string }
   ): CatalogExercise[] {
-    const q = normalize(query.trim())
+    const q = normalizeExerciseName(query)
     if (!q && !filters?.muscleGroup && !filters?.equipment) return catalog.slice(0, 50)
 
     let results = catalog
 
     if (q) {
-      results = results.filter((e) => normalize(e.name).includes(q))
+      results = results.filter((e) => normalizeExerciseName(e.name).includes(q))
     }
     if (filters?.muscleGroup) {
       results = results.filter((e) => e.muscleGroup === filters.muscleGroup)
     }
     if (filters?.equipment) {
-      const eq = normalize(filters.equipment)
-      results = results.filter((e) => normalize(e.equipment).includes(eq))
+      const eq = normalizeExerciseName(filters.equipment)
+      results = results.filter((e) => normalizeExerciseName(e.equipment).includes(eq))
     }
 
     return results.slice(0, 50)
@@ -93,5 +122,15 @@ export function useExerciseCatalog() {
     return catalog.find((e) => e.name === trimmed)
   }
 
-  return { exercises: catalog, search, findByExactName }
+  function findByNormalizedName(name: string): CatalogExercise | undefined {
+    const norm = normalizeExerciseName(name)
+    if (!norm) return undefined
+    return catalogByNormalizedName.get(norm)
+  }
+
+  function findById(exerciseId: string): CatalogExercise | undefined {
+    return catalogById.get(exerciseId)
+  }
+
+  return { exercises: catalog, search, findByExactName, findByNormalizedName, findById }
 }

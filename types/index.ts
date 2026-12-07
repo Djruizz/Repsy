@@ -64,8 +64,23 @@ export interface BaseItem {
 
 export type ScoreBy = 'reps' | 'time'
 
+export interface CustomExercise {
+  id: string
+  name: string
+  muscle_group: MuscleGroup
+}
+
+export interface ExerciseOption {
+  id: string
+  name: string
+  muscle_group: MuscleGroup
+  isCustom: boolean
+}
+
 export interface Exercise extends BaseItem {
   type: 'exercise'
+  /** Identidad canónica del ejercicio (`cat:<catalogId>` o `custom:<uid>`). */
+  exerciseId: string
   name: string
   muscle_group: MuscleGroup
   rpe: number
@@ -121,6 +136,8 @@ export interface RunSession {
   itemStates: Record<string, ItemRunState>
   setStates: Record<string, SetState>
   setWeights: Record<string, number>
+  /** Snapshot `itemId -> exerciseId` para desacoplar el historial de cambios futuros en la rutina. */
+  exerciseIds?: Record<string, string>
   restElapsed: Record<string, number>
   restCycle: Record<string, number>
   activeTimer?: ActiveTimerState | null
@@ -133,6 +150,8 @@ export interface GymData {
   /** Rutinas libres: sin día fijo, corribles en cualquier momento (dayName: ''). */
   routines: Day[]
   sessions: RunSession[]
+  /** Ejercicios personalizados creados por el usuario (identidad estable `custom:<uid>`). */
+  customExercises?: CustomExercise[]
 }
 
 export const WEEKDAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']

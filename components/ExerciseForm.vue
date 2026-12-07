@@ -1,5 +1,5 @@
 <template>
-  <form class="space-y-4" @submit.prevent="$emit('save', draft)">
+  <form class="space-y-4" @submit.prevent="handleSubmit">
     <div>
       <label class="label">Nombre del ejercicio</label>
       <div ref="searchRoot" class="relative mt-1.5">
@@ -10,31 +10,117 @@
             class="flex-1 input"
             placeholder="Press de banca"
             @focus="showDropdown = true"
-            @input="showDropdown = true"
+            @input="onNameInput"
           />
           <MuscleBadge :group="draft.muscle_group" class="hidden sm:flex" />
         </div>
         <div
-          v-if="showDropdown && searchMatches.length"
-          class="absolute left-0 right-0 z-30 mt-1 overflow-y-auto border shadow-xl top-full max-h-56 rounded-xl border-white/10 bg-ink-800"
+          v-if="showDropdown && (customMatches.length || searchMatches.length)"
+          class="absolute left-0 right-0 z-30 mt-1 overflow-y-auto border shadow-xl top-full max-h-60 rounded-xl border-white/10 bg-ink-800"
         >
-          <button
-            v-for="ex in searchMatches"
-            :key="ex.id"
-            type="button"
-            class="flex items-center w-full gap-2 px-3 py-2 text-sm text-left transition hover:bg-ink-700"
-            :class="
-              draft.name === ex.name ? 'bg-ink-700 text-lime' : 'text-slate-300'
-            "
-            @mousedown.prevent="selectExercise(ex)"
-          >
-            <span class="flex-1 truncate">{{ ex.name }}</span>
-            <MuscleBadge :group="ex.muscleGroup" class="hidden sm:flex" />
-            <span class="hidden text-xs text-slate-500 sm:inline shrink-0">{{
-              ex.equipment
-            }}</span>
-          </button>
+          <template v-if="customMatches.length">
+            <div
+              class="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-ink-850/60"
+            >
+              Tus ejercicios
+            </div>
+            <button
+              v-for="ex in customMatches"
+              :key="ex.id"
+              type="button"
+              class="flex items-center w-full gap-2 px-3 py-2 text-sm text-left transition hover:bg-ink-700"
+              :class="
+                draft.exerciseId === ex.id
+                  ? 'bg-ink-700 text-lime'
+                  : 'text-slate-300'
+              "
+              @mousedown.prevent="selectCustomExercise(ex)"
+            >
+              <span class="flex-1 truncate">{{ ex.name }}</span>
+              <MuscleBadge :group="ex.muscle_group" class="hidden sm:flex" />
+              <span
+                class="hidden text-[11px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400 sm:inline shrink-0"
+              >
+                Tuyo
+              </span>
+            </button>
+          </template>
+
+          <template v-if="searchMatches.length">
+            <div
+              v-if="customMatches.length"
+              class="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-ink-850/60 border-t border-white/5"
+            >
+              Catálogo
+            </div>
+            <button
+              v-for="ex in searchMatches"
+              :key="ex.id"
+              type="button"
+              class="flex items-center w-full gap-2 px-3 py-2 text-sm text-left transition hover:bg-ink-700"
+              :class="
+                draft.exerciseId === toCatalogExerciseId(ex.id)
+                  ? 'bg-ink-700 text-lime'
+                  : 'text-slate-300'
+              "
+              @mousedown.prevent="selectCatalogExercise(ex)"
+            >
+              <span class="flex-1 truncate">{{ ex.name }}</span>
+              <MuscleBadge :group="ex.muscleGroup" class="hidden sm:flex" />
+              <span class="hidden text-xs text-slate-500 sm:inline shrink-0">{{
+                ex.equipment
+              }}</span>
+            </button>
+          </template>
         </div>
+      </div>
+
+      <!-- Aviso contextual al editar el nombre de un ejercicio existente -->
+      <div
+        v-if="nameChanged"
+        class="mt-2 rounded-xl border border-white/10 bg-ink-850/80 p-2.5 space-y-2"
+      >
+        <template v-if="canRenameOriginal && !pickedFromDropdown">
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              class="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition"
+              :class="
+                !renameCustom
+                  ? 'border-lime/40 bg-lime/10 text-lime'
+                  : 'border-white/5 bg-white/5 text-slate-400 hover:text-slate-200'
+              "
+              @click="renameCustom = false"
+            >
+              Cambiar ejercicio
+            </button>
+            <button
+              type="button"
+              class="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition"
+              :class="
+                renameCustom
+                  ? 'border-lime/40 bg-lime/10 text-lime'
+                  : 'border-white/5 bg-white/5 text-slate-400 hover:text-slate-200'
+              "
+              @click="renameCustom = true"
+            >
+              Renombrar
+            </button>
+          </div>
+          <p class="text-xs text-slate-400">
+            {{
+              renameCustom
+                ? "Actualiza el nombre en todas tus rutinas y conserva su historial."
+                : "Conserva el historial del ejercicio anterior por separado."
+            }}
+          </p>
+          <p v-if="renameError" class="text-xs font-medium text-ember">
+            {{ renameError }}
+          </p>
+        </template>
+        <p v-else class="text-xs text-slate-400">
+          El historial del ejercicio anterior se conservará separado.
+        </p>
       </div>
     </div>
 
@@ -220,21 +306,44 @@ import {
   watch,
   computed,
 } from "vue";
-import { MUSCLE_GROUPS, type Exercise, type ScoreBy } from "~/types";
+import {
+  MUSCLE_GROUPS,
+  type CustomExercise,
+  type Exercise,
+  type ScoreBy,
+} from "~/types";
 import {
   useExerciseCatalog,
+  toCatalogExerciseId,
+  isCustomExerciseId,
+  normalizeExerciseName,
   type CatalogExercise,
 } from "~/composables/useExerciseCatalog";
 
-const props = defineProps<{ modelValue: Exercise }>();
-const emit = defineEmits<{ save: [Exercise]; cancel: [] }>();
+const props = defineProps<{
+  modelValue: Exercise;
+  mode?: "add" | "edit";
+  customExercises?: CustomExercise[];
+  renameError?: string;
+}>();
+const emit = defineEmits<{
+  save: [exercise: Exercise, options: { renameCustom: boolean }];
+  cancel: [];
+}>();
 
 const { search } = useExerciseCatalog();
 
 const draft = reactive({ ...props.modelValue });
+const renameCustom = ref(false);
+const pickedFromDropdown = ref(false);
+
 watch(
   () => props.modelValue,
-  (v) => Object.assign(draft, v),
+  (v) => {
+    Object.assign(draft, v);
+    renameCustom.value = false;
+    pickedFromDropdown.value = false;
+  },
 );
 
 const showDropdown = ref(false);
@@ -242,14 +351,64 @@ const showGroupDropdown = ref(false);
 const searchRoot = ref<HTMLElement | null>(null);
 const groupRoot = ref<HTMLElement | null>(null);
 
+const originalExerciseId = computed(() => props.modelValue.exerciseId || "");
+const originalName = computed(() => props.modelValue.name || "");
+const canRenameOriginal = computed(() =>
+  isCustomExerciseId(originalExerciseId.value),
+);
+const nameChanged = computed(
+  () =>
+    props.mode === "edit" &&
+    draft.name.trim().length > 0 &&
+    normalizeExerciseName(draft.name) !==
+      normalizeExerciseName(originalName.value),
+);
+
+const customMatches = computed(() => {
+  const list = props.customExercises ?? [];
+  if (!list.length) return [];
+  const q = normalizeExerciseName(draft.name);
+  if (!q) return list.slice(0, 10);
+  return list
+    .filter((ex) => normalizeExerciseName(ex.name).includes(q))
+    .slice(0, 15);
+});
+
 const searchMatches = computed(() => {
   if (!draft.name.trim()) return [];
   return search(draft.name);
 });
 
-function selectExercise(ex: CatalogExercise) {
+function onNameInput() {
+  showDropdown.value = true;
+  pickedFromDropdown.value = false;
+}
+
+function selectCatalogExercise(ex: CatalogExercise) {
+  draft.exerciseId = toCatalogExerciseId(ex.id);
   draft.name = ex.name;
   draft.muscle_group = ex.muscleGroup;
+  pickedFromDropdown.value = true;
+  renameCustom.value = false;
+  showDropdown.value = false;
+}
+
+function selectCustomExercise(ex: CustomExercise) {
+  draft.exerciseId = ex.id;
+  draft.name = ex.name;
+  draft.muscle_group = ex.muscle_group;
+  pickedFromDropdown.value = true;
+  renameCustom.value = false;
+  showDropdown.value = false;
+}
+
+function handleSubmit() {
+  const shouldRename =
+    nameChanged.value &&
+    canRenameOriginal.value &&
+    !pickedFromDropdown.value &&
+    renameCustom.value;
+  emit("save", { ...draft }, { renameCustom: shouldRename });
 }
 
 function onDocClick(e: MouseEvent) {

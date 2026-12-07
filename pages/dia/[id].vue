@@ -36,18 +36,21 @@
 
   <DayNotFoundState v-else @back="navigateTo('/')" />
 
-  <BaseModal v-if="modal" :open="true" :title="modalTitle" @close="modal = null">
+  <BaseModal v-if="modal" :open="true" :title="modalTitle" @close="closeModal">
     <ExerciseForm
       v-if="modal.type === 'exercise'"
       :model-value="modal.item as Exercise"
+      :mode="modal.mode"
+      :custom-exercises="customExercises"
+      :rename-error="renameError"
       @save="saveExercise"
-      @cancel="modal = null"
+      @cancel="closeModal"
     />
     <RestForm
       v-else
       :model-value="modal.item as Rest"
       @save="saveRest"
-      @cancel="modal = null"
+      @cancel="closeModal"
     />
   </BaseModal>
 </template>
@@ -69,6 +72,9 @@ const {
   moveItem,
   newExercise,
   newRest,
+  customExercises,
+  resolveExerciseIdentity,
+  renameCustomExercise,
   sessions,
   getActiveSession,
 } = useGymData();
@@ -107,13 +113,20 @@ interface ModalState {
   item: Exercise | Rest;
 }
 const modal = ref<ModalState | null>(null);
+const renameError = ref("");
 const modalTitle = computed(() => {
   if (!modal.value) return "";
   const verb = modal.value.mode === "add" ? "Añadir" : "Editar";
   return `${verb} ${modal.value.type === "exercise" ? "ejercicio" : "descanso"}`;
 });
 
+function closeModal() {
+  modal.value = null;
+  renameError.value = "";
+}
+
 function openAdd(type: "exercise" | "rest") {
+  renameError.value = "";
   modal.value = {
     type,
     mode: "add",
@@ -121,12 +134,15 @@ function openAdd(type: "exercise" | "rest") {
   };
 }
 function openEditItem(item: RoutineItem) {
+  renameError.value = "";
   modal.value = { type: item.type, mode: "edit", item: { ...item } };
 }
 
-function saveExercise(ex: Exercise) {
+function saveExercise(ex: Exercise, options?: { renameCustom: boolean }) {
+  renameError.value = "";
   const clamped: Exercise = {
     ...ex,
+    name: ex.name.trim(),
     sets: Math.max(1, Math.round(ex.sets || 1)),
     rpe: Math.max(1, Math.min(10, Math.round(ex.rpe || 7))),
     time:
@@ -134,10 +150,45 @@ function saveExercise(ex: Exercise) {
         ? Math.max(1, Math.round(ex.time || 0))
         : Math.max(0, Math.round(ex.time || 0)),
     rest_between_sets: Math.max(0, Math.round(ex.rest_between_sets || 0)),
+  };
+
+  if (modal.value?.mode === "edit" && options?.renameCustom) {
+    const originalId = (modal.value.item as Exercise).exerciseId;
+    const res = renameCustomExercise(
+      originalId,
+      clamped.name,
+      clamped.muscle_group,
+    );
+    if (!res.ok) {
+      renameError.value =
+        res.reason === "duplicate"
+          ? "Ya existe un ejercicio con ese nombre. Elige \"Cambiar ejercicio\" para vincularlo."
+          : "Ingresa un nombre válido.";
+      return;
+    }
+    updateItem(day.value!.id, clamped.id, {
+      ...clamped,
+      exerciseId: originalId,
+    });
+    closeModal();
+    return;
   }
-  if (modal.value?.mode === "add") addItem(day.value!.id, clamped);
-  else updateItem(day.value!.id, clamped.id, clamped);
-  modal.value = null;
+
+  const identity = resolveExerciseIdentity(
+    clamped.name,
+    clamped.muscle_group,
+    clamped.exerciseId,
+  );
+  const resolved: Exercise = {
+    ...clamped,
+    exerciseId: identity.exerciseId,
+    name: identity.name,
+    muscle_group: identity.muscle_group,
+  };
+
+  if (modal.value?.mode === "add") addItem(day.value!.id, resolved);
+  else updateItem(day.value!.id, resolved.id, resolved);
+  closeModal();
 }
 function saveRest(r: Rest) {
   const clamped: Rest = {

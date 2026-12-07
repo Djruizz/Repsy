@@ -75,14 +75,14 @@
     >
       <button
         v-for="ex in activeItems"
-        :key="ex.name"
+        :key="ex.id"
         class="px-3 py-2 text-xs font-medium transition border shrink-0 rounded-xl"
         :class="
-          modelValue === ex.name
+          modelValue === ex.id
             ? 'border-lime/40 bg-lime/10 text-lime'
             : 'border-white/5 bg-ink-850 text-slate-400 hover:text-slate-200'
         "
-        @click="$emit('update:modelValue', ex.name)"
+        @click="$emit('update:modelValue', ex.id)"
       >
         {{ ex.name }}
       </button>
@@ -95,14 +95,14 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import { MUSCLE_GROUPS, type MuscleGroup, type MuscleMeta } from "~/types";
+import {
+  MUSCLE_GROUPS,
+  type ExerciseOption,
+  type MuscleGroup,
+  type MuscleMeta,
+} from "~/types";
 
-interface Exercise {
-  name: string;
-  muscle_group: MuscleGroup;
-}
-
-const props = defineProps<{ exercises: Exercise[]; modelValue: string }>();
+const props = defineProps<{ exercises: ExerciseOption[]; modelValue: string }>();
 defineEmits<{ "update:modelValue": [string] }>();
 
 const query = ref("");
@@ -123,8 +123,8 @@ const filtered = computed(() => {
   return props.exercises.filter((e) => normalize(e.name).includes(q));
 });
 
-const groups = computed<{ meta: MuscleMeta; items: Exercise[] }[]>(() => {
-  const buckets = new Map<MuscleGroup, Exercise[]>();
+const groups = computed<{ meta: MuscleMeta; items: ExerciseOption[] }[]>(() => {
+  const buckets = new Map<MuscleGroup, ExerciseOption[]>();
   for (const e of filtered.value) {
     const list = buckets.get(e.muscle_group);
     if (list) list.push(e);

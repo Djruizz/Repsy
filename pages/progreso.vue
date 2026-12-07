@@ -42,7 +42,7 @@
 
     <UiEmptyState
       v-if="selected && !history.length"
-      :title="`Sin registros de peso para &quot;${selected}&quot;.`"
+      :title="`Sin registros de peso para &quot;${selectedExercise?.name ?? ''}&quot;.`"
       subtitle="Registra pesos al completar series en el runner."
     />
 
@@ -60,6 +60,9 @@ const { getAllExercises, getWeightHistory } = useGymData();
 
 const exercises = computed(() => getAllExercises());
 const selected = ref("");
+const selectedExercise = computed(() =>
+  exercises.value.find((e) => e.id === selected.value),
+);
 
 const history = computed(() =>
   selected.value ? getWeightHistory(selected.value) : [],

@@ -542,8 +542,8 @@ watch(
 
 // Pre-fill weight when exercise changes: peso de esta sesión o, tras recargar,
 // el último peso registrado para ese ejercicio en el historial.
-function lastWeightFor(name: string): number {
-  const history = getWeightHistory(name);
+function lastWeightFor(exerciseId: string): number {
+  const history = getWeightHistory(exerciseId);
   if (!history.length) return 0;
   let lastKey = "";
   let max = 0;
@@ -559,10 +559,18 @@ function lastWeightFor(name: string): number {
   return max;
 }
 
+function stampSessionExerciseId(item: Exercise) {
+  if (!session.value || !item.exerciseId) return;
+  if (!session.value.exerciseIds) session.value.exerciseIds = {};
+  session.value.exerciseIds[item.id] = item.exerciseId;
+}
+
 watch(current, (c) => {
   if (sessionReady.value) endSetTime();
   if (c?.type === "exercise") {
-    currentWeight.value = lastWeights.value[c.name] ?? lastWeightFor(c.name);
+    const weightKey = c.exerciseId || c.id;
+    currentWeight.value =
+      lastWeights.value[weightKey] ?? lastWeightFor(c.exerciseId);
   } else {
     currentWeight.value = 0;
   }
@@ -619,12 +627,13 @@ function completeSetWithWeight(i: number) {
   const item = currentExercise.value;
   if (!item) return;
   touch();
+  stampSessionExerciseId(item);
   const k = setKey(item.id, i);
   session.value.setStates[k] = "done";
   if (currentWeight.value > 0) {
     session.value.setWeights[k] = currentWeight.value;
   }
-  lastWeights.value[item.name] = currentWeight.value;
+  lastWeights.value[item.exerciseId || item.id] = currentWeight.value;
   const isLastSet = i === item.sets - 1;
   if (!isLastSet && item.rest_between_sets > 0) {
     startSetRest(i);
@@ -637,12 +646,13 @@ function completeTimeSet(i: number) {
   const item = currentExercise.value;
   if (!item) return;
   touch();
+  stampSessionExerciseId(item);
   const k = setKey(item.id, i);
   session.value.setStates[k] = "done";
   if (currentWeight.value > 0) {
     session.value.setWeights[k] = currentWeight.value;
   }
-  lastWeights.value[item.name] = currentWeight.value;
+  lastWeights.value[item.exerciseId || item.id] = currentWeight.value;
   endSetTime();
   const isLastSet = i === item.sets - 1;
   if (!isLastSet && item.rest_between_sets > 0) {
@@ -712,10 +722,11 @@ function setSetWeight(idx: number, weight: number) {
   const item = currentExercise.value;
   if (!item || !isPastView.value) return;
   touch();
+  stampSessionExerciseId(item);
   const k = setKey(item.id, idx);
   if (weight > 0) {
     session.value.setWeights[k] = weight;
-    lastWeights.value[item.name] = weight;
+    lastWeights.value[item.exerciseId || item.id] = weight;
   } else {
     delete session.value.setWeights[k];
   }
