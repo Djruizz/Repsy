@@ -1,6 +1,6 @@
 import { ref, watch, computed } from 'vue'
 import type { Day, RoutineItem, Exercise, Rest, GymData, RunSession, MuscleGroup } from '~/types'
-import { localDayKey, todayKey } from '~/composables/useCalendar'
+import { localDayKey, todayKey, parseDateKey } from '~/composables/useCalendar'
 
 const STORAGE_KEY = 'gymapp:data'
 const DATA_VERSION = 1
@@ -50,6 +50,58 @@ function sessionComplete(s: RunSession, entries: Day[]): boolean {
   return day.items.every((item) => sessionItemDone(s, item))
 }
 
+const AUTO_RESCUE_THRESHOLD = 0.8
+
+export interface SessionProgress {
+  doneSets: number
+  totalSets: number
+  ratio: number
+}
+
+export interface PendingStaleSession {
+  session: RunSession
+  dayLabel: string
+  dayName: string
+  dateKey: string
+  doneSets: number
+  totalSets: number
+  percent: number
+  durationMs: number
+}
+
+function calcSessionProgress(s: RunSession, entries: Day[]): SessionProgress {
+  const day = entries.find((d) => d.id === s.dayId)
+  if (!day || !day.items.length) return { doneSets: 0, totalSets: 0, ratio: 0 }
+
+  let totalSets = 0
+  let doneSets = 0
+  const setStates = s.setStates ?? {}
+  const itemStates = s.itemStates ?? {}
+
+  for (const item of day.items) {
+    if (item.type !== 'exercise') continue
+    totalSets += item.sets
+    const itemDone = itemStates[item.id] === 'done'
+    for (let i = 0; i < item.sets; i++) {
+      const st = setStates[`${item.id}:${i}`]
+      if (st === 'done' || (st === undefined && itemDone)) doneSets++
+    }
+  }
+
+  // Rutina compuesta solo por descansos
+  if (totalSets === 0) {
+    const rests = day.items.filter((i) => i.type === 'rest')
+    totalSets = rests.length
+    doneSets = rests.filter((i) => itemStates[i.id] === 'done').length
+  }
+
+  return {
+    doneSets,
+    totalSets,
+    ratio: totalSets > 0 ? doneSets / totalSets : 0,
+  }
+}
+
 function rescueSessionData(s: RunSession): RunSession {
   const startedAt = s.startedAt ?? s.date
   const durationMs = s.lastActiveAt
@@ -59,9 +111,10 @@ function rescueSessionData(s: RunSession): RunSession {
   return { ...s, completed: true, date: startedAt, durationMs, activeTimer: null }
 }
 
-// Sesiones incompletas que no empezaron hoy: la que tenía toda la rutina
-// hecha se rescata (cuenta para su día real); el resto se descarta para no
-// reanudar sesiones con progreso caduco y cronómetro inflado.
+// Sesiones incompletas que no empezaron hoy:
+// - 100% o >= 80% de series completadas: se rescatan automáticamente (cuentan para su día real).
+// - 1% - 79% (doneSets > 0): se conservan pendientes para pedir confirmación al usuario.
+// - 0% (sin progreso real): se descartan en silencio.
 function resolveStaleSessions(
   sessions: RunSession[],
   entries: Day[],
@@ -74,8 +127,27 @@ function resolveStaleSessions(
       out.push(s)
       continue
     }
-    changed = true
-    if (sessionComplete(s, entries)) out.push(rescueSessionData(s))
+    if (sessionComplete(s, entries)) {
+      changed = true
+      out.push(rescueSessionData(s))
+      continue
+    }
+    const { doneSets, ratio } = calcSessionProgress(s, entries)
+    if (doneSets === 0) {
+      changed = true
+      continue
+    }
+    if (ratio >= AUTO_RESCUE_THRESHOLD) {
+      changed = true
+      out.push(rescueSessionData(s))
+      continue
+    }
+    if (s.activeTimer) {
+      changed = true
+      out.push({ ...s, activeTimer: null })
+    } else {
+      out.push(s)
+    }
   }
   return { sessions: out, changed }
 }
@@ -281,7 +353,48 @@ export function useGymData() {
   }
 
   function getActiveSession(dayId: string): RunSession | undefined {
-    return data.value.sessions.find((s) => s.dayId === dayId && !s.completed)
+    const today = todayKey()
+    return data.value.sessions.find(
+      (s) =>
+        s.dayId === dayId &&
+        !s.completed &&
+        localDayKey(s.startedAt ?? s.date) === today,
+    )
+  }
+
+  const pendingStaleSessions = computed<PendingStaleSession[]>(() => {
+    const today = todayKey()
+    const entries = [...data.value.days, ...data.value.routines]
+    return data.value.sessions
+      .filter((s) => !s.completed && localDayKey(s.startedAt ?? s.date) !== today)
+      .map((s) => {
+        const { doneSets, totalSets, ratio } = calcSessionProgress(s, entries)
+        const day = getDay(s.dayId)
+        const startedAt = s.startedAt ?? s.date
+        const durationMs = s.lastActiveAt
+          ? Math.max(0, new Date(s.lastActiveAt).getTime() - new Date(startedAt).getTime())
+          : s.durationMs
+        return {
+          session: s,
+          dayLabel: day?.routineName || day?.dayName || 'Rutina',
+          dayName: day?.dayName || '',
+          dateKey: localDayKey(startedAt),
+          doneSets,
+          totalSets,
+          percent: Math.round(ratio * 100),
+          durationMs,
+        }
+      })
+      .filter((entry) => entry.doneSets > 0)
+      .sort((a, b) => (b.session.startedAt ?? b.session.date).localeCompare(a.session.startedAt ?? a.session.date))
+  })
+
+  function resolveStaleNow() {
+    const entries = [...data.value.days, ...data.value.routines]
+    const resolved = resolveStaleSessions(data.value.sessions, entries)
+    if (resolved.changed) {
+      data.value.sessions = resolved.sessions
+    }
   }
 
   function startSession(dayId: string): RunSession {
@@ -331,6 +444,38 @@ export function useGymData() {
 
   function deleteSession(id: string) {
     data.value.sessions = data.value.sessions.filter((s) => s.id !== id)
+  }
+
+  function addManualSession(dayId: string, dateKeyStr: string): RunSession | null {
+    if (dateKeyStr > todayKey()) return null
+    const day = getDay(dayId)
+    if (!day) return null
+    const alreadyCompleted = data.value.sessions.some(
+      (s) => s.completed && localDayKey(s.date) === dateKeyStr,
+    )
+    if (alreadyCompleted) return null
+
+    const localNoon = parseDateKey(dateKeyStr)
+    localNoon.setHours(12, 0, 0, 0)
+    const iso = localNoon.toISOString()
+
+    const session: RunSession = {
+      id: uid(),
+      dayId,
+      date: iso,
+      startedAt: iso,
+      durationMs: 0,
+      completed: true,
+      manual: true,
+      itemStates: {},
+      setStates: {},
+      setWeights: {},
+      restElapsed: {},
+      restCycle: {},
+      activeTimer: null,
+    }
+    data.value.sessions.push(session)
+    return session
   }
 
   function getWeightHistory(exerciseName: string): { date: string; weight: number; setIdx: number }[] {
@@ -481,12 +626,15 @@ export function useGymData() {
     addRoutine,
     removeRoutine,
     getActiveSession,
+    pendingStaleSessions,
+    resolveStaleNow,
     startSession,
     updateSession,
     completeSession,
     isSessionComplete,
     rescueSession,
     deleteSession,
+    addManualSession,
     getWeightHistory,
     getAllExerciseNames,
     getAllExercises,

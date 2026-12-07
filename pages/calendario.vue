@@ -21,8 +21,24 @@
     />
 
     <Transition name="fade">
-      <StreakSelectedDayInfo :info="selectedInfo" />
+      <StreakSelectedDayInfo
+        :info="selectedInfo"
+        @register-manual="manualModalOpen = true"
+        @delete-manual="onDeleteManual"
+      />
     </Transition>
+
+    <StreakManualSessionModal
+      v-if="selectedInfo"
+      :open="manualModalOpen"
+      :date-label="selectedInfo.label"
+      :weekday="selectedInfo.weekday"
+      :days="activeDays"
+      :routines="activeRoutines"
+      :default-day-id="defaultManualDayId"
+      @close="manualModalOpen = false"
+      @confirm="onConfirmManual"
+    />
 
     <StreakRecentSessions :entries="recentEntries" />
   </div>
@@ -30,21 +46,25 @@
 
 <script setup lang="ts">
 import {
-  currentStreak, dateKey, localDayKey,
+  currentStreak, dateKey, localDayKey, todayKey, parseDateKey,
   monthGrid, startOfMonth, addMonths, MONTH_NAMES, weekdayName,
   type MonthCell
 } from '~/composables/useCalendar'
 import type { RunSession } from '~/types'
 
-const { sessions, days, routines } = useGymData()
+const { sessions, days, routines, addManualSession, deleteSession } = useGymData()
 
 const completed = computed(() => sessions.value.filter((s) => s.completed))
 
-const activeDayNames = computed(() =>
-  days.value
-    .filter((d) => d.enabled && d.items.length > 0)
-    .map((d) => d.dayName)
+const activeDays = computed(() =>
+  days.value.filter((d) => d.enabled && d.items.length > 0),
 )
+
+const activeRoutines = computed(() =>
+  routines.value.filter((r) => r.items.length > 0),
+)
+
+const activeDayNames = computed(() => activeDays.value.map((d) => d.dayName))
 
 const streak = computed(() => currentStreak(completed.value, activeDayNames.value))
 const total = computed(() => completed.value.length)
@@ -78,10 +98,13 @@ const completedKeys = computed(() => {
 const cells = computed(() => monthGrid(cursor.value.getFullYear(), cursor.value.getMonth()))
 
 const selectedKey = ref<string | null>(null)
+const manualModalOpen = ref(false)
 
 interface SelectedInfo {
+  dateKey: string
   weekday: string
   label: string
+  isFuture: boolean
   session: RunSession | null
   dayLabel: string
 }
@@ -94,16 +117,38 @@ const selectedInfo = computed<SelectedInfo | null>(() => {
   const weekday = weekdayName(cell.date)
   const dayLabel = session ? resolveDayName(session.dayId) : ''
   return {
+    dateKey: cell.key,
     weekday,
     label: cell.date.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }),
+    isFuture: cell.key > todayKey(),
     session,
     dayLabel,
   }
 })
 
+const defaultManualDayId = computed(() => {
+  if (!selectedKey.value) return ''
+  const weekday = weekdayName(parseDateKey(selectedKey.value))
+  const match = activeDays.value.find((d) => d.dayName === weekday)
+  return match?.id ?? activeDays.value[0]?.id ?? activeRoutines.value[0]?.id ?? ''
+})
+
 function selectDay(cell: MonthCell) {
   if (!cell.inMonth) return
+  manualModalOpen.value = false
   selectedKey.value = selectedKey.value === cell.key ? null : cell.key
+}
+
+function onConfirmManual(dayId: string) {
+  if (!selectedKey.value) return
+  addManualSession(dayId, selectedKey.value)
+  manualModalOpen.value = false
+}
+
+function onDeleteManual(sessionId: string) {
+  if (window.confirm('¿Eliminar este registro manual?')) {
+    deleteSession(sessionId)
+  }
 }
 
 function resolveDayName(dayId: string): string {
@@ -119,6 +164,7 @@ interface RecentEntry {
   dayLabel: string
   date: string
   durationMs: number
+  manual?: boolean
 }
 
 const recentEntries = computed<RecentEntry[]>(() =>
@@ -131,6 +177,7 @@ const recentEntries = computed<RecentEntry[]>(() =>
       dayLabel: resolveDayName(s.dayId),
       date: s.date,
       durationMs: s.durationMs,
+      manual: s.manual,
     }))
 )
 </script>

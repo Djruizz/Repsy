@@ -5,5 +5,6 @@
       <slot />
     </main>
     <AppTabbar />
+    <StaleSessionDialog />
   </div>
 </template>

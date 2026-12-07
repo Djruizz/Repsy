@@ -14,6 +14,9 @@
           <AppIcon name="timer" class="h-3.5 w-3.5" />
           <b class="font-mono text-slate-200">{{ formatDuration(Math.round(s.durationMs / 1000)) }}</b>
         </span>
+        <span v-else-if="s.manual" class="chip bg-white/5 text-slate-400">
+          Manual
+        </span>
         <NuxtLink :to="`/dia/${s.dayId}`" class="text-xs text-slate-400 transition hover:text-lime">Ver día</NuxtLink>
       </div>
     </div>
@@ -35,6 +38,7 @@ interface RecentEntry {
   dayLabel: string
   date: string
   durationMs: number
+  manual?: boolean
 }
 
 defineProps<{ entries: RecentEntry[] }>()

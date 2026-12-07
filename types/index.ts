@@ -117,6 +117,7 @@ export interface RunSession {
   lastActiveAt?: string
   durationMs: number
   completed: boolean
+  manual?: boolean
   itemStates: Record<string, ItemRunState>
   setStates: Record<string, SetState>
   setWeights: Record<string, number>

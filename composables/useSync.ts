@@ -81,9 +81,11 @@ async function pull(uid: string) {
         claimUid(uid)
         lastSyncedUpdatedAt = remote.updatedAt
         gym.applyRemote(remote)
+        gym.resolveStaleNow()
       } else if ((remote.updatedAt ?? '') > (gym.data.value.updatedAt ?? '')) {
         lastSyncedUpdatedAt = remote.updatedAt
         gym.applyRemote(remote)
+        gym.resolveStaleNow()
       } else {
         await push()
       }

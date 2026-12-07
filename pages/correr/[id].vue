@@ -118,11 +118,9 @@ const route = useRoute();
 const {
   getDay,
   getActiveSession,
+  resolveStaleNow,
   startSession,
   completeSession,
-  deleteSession,
-  isSessionComplete,
-  rescueSession,
   sessions,
   getWeightHistory,
 } = useGymData();
@@ -191,17 +189,8 @@ const lastWeights = ref<Record<string, number>>({});
 
 function initSession() {
   if (!day.value) return;
-  let existing = getActiveSession(day.value.id);
-  // Sesión abandonada en un día anterior: si estaba completa se rescata
-  // (cuenta para el día que se entrenó); si no, se descarta.
-  if (existing && localDayKey(existing.startedAt) !== todayKey.value) {
-    if (isSessionComplete(existing)) {
-      rescueSession(existing.id);
-    } else {
-      deleteSession(existing.id);
-    }
-    existing = undefined;
-  }
+  resolveStaleNow();
+  const existing = getActiveSession(day.value.id);
   // Rutina vacía: no crear sesión (una sesión de 0 ejercicios marcaría
   // el día como completado sin haber entrenado)
   if (day.value.items.length > 0) {
