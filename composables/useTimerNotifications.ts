@@ -8,6 +8,7 @@ const WAKELOCK_KEY = 'gymapp:wakeLock'
 
 const PROGRESS_TAG = 'repsy-timer-progress'
 const DONE_TAG = 'repsy-timer-done'
+const WARNING_THRESHOLD_SEC = 30
 
 export type NotificationPermissionState = NotificationPermission | 'unsupported'
 
@@ -40,7 +41,7 @@ let prefsInitialized = false
 let silentAudioUrl: string | null = null
 let silentAudio: HTMLAudioElement | null = null
 let lockScreenActive = false
-let lastProgressNotifAt = 0
+let lastWarningTimerKey = ''
 let lastMetadataKey = ''
 
 let wakeLockSentinel: WakeLockSentinel | null = null
@@ -220,11 +221,17 @@ export function updateProgressNotification(info: TimerLockScreenInfo) {
   if (!notificationsEnabled.value || permission.value !== 'granted') return
   if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return
   if (!info.running) return
+  if (info.totalSec <= WARNING_THRESHOLD_SEC) return
 
-  const now = Date.now()
-  // Evitar rate-limiting de Android (máx. ~1 actualización cada 5s)
-  if (now - lastProgressNotifAt < 5000) return
-  lastProgressNotifAt = now
+  const timerKey = `${info.title}|${info.subtitle}|${info.totalSec}`
+
+  if (info.remainingSec > WARNING_THRESHOLD_SEC) {
+    if (lastWarningTimerKey === timerKey) lastWarningTimerKey = ''
+    return
+  }
+
+  if (info.remainingSec <= 0 || lastWarningTimerKey === timerKey) return
+  lastWarningTimerKey = timerKey
 
   const endStr = info.endAt
     ? new Date(info.endAt).toLocaleTimeString('es-ES', {
@@ -237,11 +244,12 @@ export function updateProgressNotification(info: TimerLockScreenInfo) {
     ? `${info.subtitle} · Termina a las ${endStr}`
     : info.subtitle
 
-  void dispatchNotification(`${formatTime(info.remainingSec)} · ${info.title}`, {
+  void dispatchNotification(`Quedan ${info.remainingSec}s · ${info.title}`, {
     body,
     tag: PROGRESS_TAG,
-    silent: true,
-    renotify: false,
+    silent: false,
+    renotify: true,
+    vibrate: [100],
   })
 }
 
@@ -333,7 +341,7 @@ export function updateLockScreenMetadata(info: TimerLockScreenInfo) {
 export function stopLockScreenSession() {
   lockScreenActive = false
   lastMetadataKey = ''
-  lastProgressNotifAt = 0
+  lastWarningTimerKey = ''
 
   if (silentAudio && !silentAudio.paused) {
     silentAudio.pause()
